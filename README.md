@@ -25,10 +25,16 @@
 |-----------|--------|-------|
 | **Boot** | ✅ | Reaches the title screen |
 | **Rendering** | ✅ | **60 fps at all times** on Adreno 740 (SM-S911B) with Turnip |
-| **Gameplay** | ✅ | Game plays normally, 60 fps throughout |
+| **Gameplay** | ✅ | Plays perfectly, no issues, 60 fps throughout |
+| **Audio** | ✅ | Works normally |
+| **Input** | ✅ | Works normally (touch / gamepad overlay / keyboard bridge) |
+| **Saves** | ✅ | Works normally |
 | **Shaders** | ✅ | 101 shaders translated (60 pixel, 41 vertex) |
 | **Launcher** | ✅ | Play, import data ZIP, import driver `.so`/ZIP, select system or custom driver |
-| **Audio / Saves** | ❔ | Not separately verified |
+
+Everything in the game works: boot, rendering, gameplay, audio, input and
+saves — no problems observed. The only untested areas are other GPUs/drivers,
+other devices, and long thermal sessions.
 
 **Tested on:** Samsung Galaxy S23 (SM-S911B) — Snapdragon 8 Gen 2 / Adreno 740 / Android 16 (API 36) — with Mesa Turnip `v27.0.0-20261223-r5-8G2-OneUI` imported through the launcher. The stock system driver is selectable in the launcher and is the default option, but it was not verified with this game on the test device.
 

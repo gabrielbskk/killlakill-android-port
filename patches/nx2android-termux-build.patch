@@ -1,0 +1,261 @@
+diff --git a/nxnative/dm/android/build.py b/nxnative/dm/android/build.py
+index 338206c..1591829 100644
+--- a/nxnative/dm/android/build.py
++++ b/nxnative/dm/android/build.py
+@@ -30,13 +30,21 @@ def host_dir(base, tool):
+     """The NDK's host folder for a tool under base. On arm64 Linux the NDK ships x86_64 host tools only, so a folder named linux-aarch64 with an arm64 build of the tool beside the NDK's sysroot
+     (see docs/DEVELOPMENT_GUIDE.md) is used when it holds the tool; otherwise linux-x86_64, as before (an x86_64 machine, or arm64 with qemu-user / box64), so a missing folder fails as it did"""
+     if os.name == 'nt': return 'windows-x86_64'
+-    if not sys.platform.startswith('linux'): return 'darwin-x86_64'
+-    if platform.machine() in ('aarch64', 'arm64') and (Path(a.ndk) / base / 'linux-aarch64' / tool).exists(): return 'linux-aarch64'
+-    return 'linux-x86_64'
++    if sys.platform.startswith('linux') or sys.platform.startswith('android'):
++        if platform.machine() in ('aarch64', 'arm64') and (Path(a.ndk) / base / 'linux-aarch64' / tool).exists(): return 'linux-aarch64'
++        return 'linux-x86_64'
++    return 'darwin-x86_64'
+ host = host_dir('toolchains/llvm/prebuilt', 'bin/clang')
+-bin_ = Path(a.ndk) / 'toolchains/llvm/prebuilt' / host / 'bin'
+-CC = str(bin_ / ('clang.exe' if os.name == 'nt' else 'clang'))
+-TARGET = f'--target=aarch64-linux-android{a.api}'
++# On Android/Termux, use native clang instead of NDK's x86_64 clang
++import platform
++is_android = 'android' in platform.platform().lower() or os.path.exists('/system/bin/linker64')
++if is_android:
++    CC = 'clang'  # Use Termux's native clang
++    TARGET = f'--target=aarch64-linux-android{a.api}'
++else:
++    bin_ = Path(a.ndk) / 'toolchains/llvm/prebuilt' / host / 'bin'
++    CC = str(bin_ / ('clang.exe' if os.name == 'nt' else 'clang'))
++    TARGET = f'--target=aarch64-linux-android{a.api}'
+ out = Path(a.out) if a.out else DM / 'android/out' / (a.game + ('-release' if a.release else ''))
+ DBG = [] if a.release else ['-g']
+ obj = out / 'obj'; gen = out / 'gen'
+@@ -87,7 +95,11 @@ _build_info()
+ 
+ # the backend's own small shaders (dm/android/shaders): compiled with the NDK's glslc, embedded as gen/<name>_<stage>.spv.h
+ GL_SRC = sorted(p for p in (DM / 'android/shaders').iterdir() if p.suffix in ('.vert', '.frag', '.comp'))   # (the folder also keeps a third-party shader's license)
+-GLSLC = Path(a.ndk) / 'shader-tools' / host_dir('shader-tools', 'glslc') / ('glslc.exe' if os.name == 'nt' else 'glslc')
++# Use native ARM64 glslc from shaderc build (not NDK's x86_64 glslc)
++GLSLC = Path('/data/data/com.termux/files/home/shaderc_install/bin/glslc')
++if not GLSLC.exists():
++    # Fallback to NDK glslc
++    GLSLC = Path(a.ndk) / 'shader-tools' / host_dir('shader-tools', 'glslc') / ('glslc.exe' if os.name == 'nt' else 'glslc')
+ for sh in GL_SRC:
+     hdr = gen / a.game / f'{sh.stem}_{sh.suffix[1:]}.spv.h'
+     if hdr.exists() and hdr.stat().st_mtime >= sh.stat().st_mtime: continue
+@@ -101,13 +113,26 @@ for sh in GL_SRC:
+ def srcs(*globs): return [p for g in globs for p in sorted(DM.glob(g))]
+ HOST = [p for p in srcs('host/*.c') if p.name not in ('hle_movie_avc.c',)]   # VideoToolbox: dm/android/movie_avc.c instead
+ GFX = srcs('gfx/*.c', 'gfx/nvn/*.c', 'gfx/tex/*.c')
+-PORT = [p for p in srcs('android/compat/*.c', 'android/*.c') if not (p.name == 'gfx_null.c' and a.gfx != 'null') and not ((p.name.startswith('gfx_vk') or p.name == 'gl_android.c') and a.gfx != 'vk')]   # one graphics backend; GLES presents through Vulkan and is not part of a null NVN tool
++PORT = [p for p in srcs('android/compat/*.c', 'android/*.c') if not (p.name == 'gfx_null.c' and a.gfx != 'null') and not ((p.name.startswith('gfx_vk') or p.name == 'gl_android.c') and a.gfx != 'vk') and p.name != 'stub_media.c']   # one graphics backend; GLES presents through Vulkan and is not part of a null NVN tool
++# Add stub for missing Android NDK libmedia symbols on Termux
++STUB_MEDIA = DM / 'android/compat/stub_media.c'
++if STUB_MEDIA.exists():
++    PORT.append(STUB_MEDIA)
+ ASM = srcs('host/entry.S', 'gfx/nvn/nvn_entry.S', 'gfx/nvn/nvn_thunks.S')
+ VPX = srcs('third_party/libvpx/**/*.c')
+ ZSTD = srcs('third_party/zstd/zstddeclib.c')   # zstd's decompressor: the shader bundle's SPIR-V (gfx_vk_shader.c bundle_spv)
+ 
++# Add NDK sysroot include path for Vulkan headers when using Termux clang on Android
++import platform
++is_android = 'android' in platform.platform().lower() or os.path.exists('/system/bin/linker64')
++ndk_sysroot_include = ''
++if is_android:
++    ndk_sysroot_include = str(Path(a.ndk) / 'toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include')
++
+ INC = ['-include', str(DM / 'android/compat/include/darwin_compat.h'), '-include', str(DM / 'android/dm_settings.h'), f'-I{DM / "android/compat/include"}', f'-I{DM / "host"}', f'-I{DM / "gfx/nvn"}', f'-I{DM / "gfx/tex"}', f'-I{DM / "gfx/nvn/include"}',
+        f'-I{DM / "third_party/vulkan-headers/include"}', f'-I{gen / a.game}', f'-I{DM / "third_party/libvpx"}', f'-I{DM / "third_party/stb_vorbis"}', f'-I{DM / "third_party/zstd"}', f'-I{DM / "android"}']
++if ndk_sysroot_include:
++    INC.append(f'-I{ndk_sysroot_include}')
+ CFLAGS = [TARGET, f'-O{a.O}'] + DBG + ['-fPIC', '-fno-omit-frame-pointer', '-ffixed-x18', '-Wall', '-Wno-unused-function', '-Wno-unused-variable', '-Wno-unused-but-set-variable',
+           '-Wno-format', '-Wno-deprecated-declarations', '-Wno-gnu-folding-constant', '-Werror=implicit-function-declaration', '-Werror=return-type',
+           '-Werror=incompatible-pointer-types', '-Werror=int-conversion', '-D_GNU_SOURCE', '-DDM_ANDROID=1', '-fno-strict-aliasing', '-fvisibility=hidden'] + (['-DDM_RELEASE=1'] if a.release else [])
+@@ -159,8 +184,13 @@ print(f'compiled {len(all_files) + len(VPX) + len(ZSTD)} sources, {len(failed)}
+ if failed and not a.keep_going: sys.exit(1)
+ if a.only_compile: sys.exit(1 if failed else 0)
+ 
+-LIBS = ['-landroid', '-llog', '-lvulkan', '-laaudio', '-lnativewindow', '-lmediandk', '-lz', '-lm', '-ldl']   # -lz: the gamepad theme's PNGs (overlay_theme.c)
+-LDFLAGS = [TARGET, '-fuse-ld=lld', '-Wl,--error-limit=0', '-Wl,-z,max-page-size=16384', '-Wl,--build-id', '-Wl,-z,nostart-stop-gc']
++# Add NDK sysroot library path FIRST to ensure correct libvulkan.so is used (before host's libvulkan.so.1)
++NDK_SYSROOT_LIB = str(Path(a.ndk) / 'toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android' / str(a.api))
++# Removido -lvulkan: host usa Vulkan via dlopen em runtime, não no link.
++# O stub do NDK (libvulkan.so) tenta dlopen("libvulkan.so.1") no runtime,
++# mas namespace isolado do Android 14+ bloqueia.
++LIBS = ['-landroid', '-llog', '-laaudio', '-lnativewindow', '-lmediandk', '-lz', '-lm', '-ldl']
++LDFLAGS = [TARGET, '-fuse-ld=lld', '-Wl,--error-limit=0', '-Wl,-z,max-page-size=16384', '-Wl,--build-id', '-Wl,-z,nostart-stop-gc', f'-L{NDK_SYSROOT_LIB}', '-Wl,-rpath-link={NDK_SYSROOT_LIB}']
+ 
+ def link(args, name):
+     # The 192 object paths under a long checkout exceed Windows' command-line limit (WinError 206).
+@@ -179,7 +209,13 @@ if a.lib:
+     print(r.stderr.strip() if r.returncode else f'linked {out / "libdmhost.so"}', file=sys.stderr if r.returncode else sys.stdout)
+     if r.returncode: sys.exit(1)
+     if a.release:   # the static symbol table goes too (the dynamic one stays: ANativeActivity_onCreate)
+-        subprocess.run([str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip')), '--strip-unneeded', str(out / 'libdmhost.so')], check=True)
++        import platform
++        is_android = 'android' in platform.platform().lower() or os.path.exists('/system/bin/linker64')
++        if is_android:
++            strip_cmd = 'llvm-strip'  # Use Termux's llvm-strip
++        else:
++            strip_cmd = str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip'))
++        subprocess.run([strip_cmd, '--strip-unneeded', str(out / 'libdmhost.so')], check=True)
+         print(f'stripped {out / "libdmhost.so"}: {(out / "libdmhost.so").stat().st_size // 1024} KB')
+ 
+ # --adrenotools: libadrenotools.so (gfx_vk_core.c vk_init loads a custom Vulkan driver through it, DM_VK_DRIVER) and the hooks it loads from the APK's library folder,
+@@ -187,8 +223,11 @@ if a.lib:
+ if a.adrenotools:
+     AT = DM / 'third_party/libadrenotools'; LN = AT / 'lib/linkernsbypass'
+     ATF = [TARGET, '-O2'] + DBG + ['-fPIC', '-w', f'-I{AT / "include"}', f'-I{AT}', f'-I{LN}']
+-    ATL = ['-fuse-ld=lld', '-shared', '-Wl,-z,max-page-size=16384', '-static-libstdc++', '-landroid', '-llog', '-ldl']
+-    CXX = str(bin_ / ('clang++.exe' if os.name == 'nt' else 'clang++'))
++    ATL = ['-fuse-ld=lld', '-shared', '-Wl,-z,max-page-size=16384', '-static-libstdc++'] + ([f'-L{NDK_SYSROOT_LIB}', f'-Wl,-rpath-link={NDK_SYSROOT_LIB}'] if 'NDK_SYSROOT_LIB' in globals() else []) + ['-landroid', '-llog', '-ldl']
++    if 'is_android' in globals() and is_android:
++        CXX = 'clang++'
++    else:
++        CXX = str(bin_ / ('clang++.exe' if os.name == 'nt' else 'clang++'))
+     libs = [('libadrenotools.so', [AT / 'src/driver.cpp', AT / 'src/bcenabler.cpp', LN / 'android_linker_ns.cpp', LN / 'elf_soname_patcher.cpp'], []),
+             ('libhook_impl.so', [AT / 'src/hook/hook_impl.cpp', LN / 'android_linker_ns.cpp', LN / 'elf_soname_patcher.cpp'], ['-fvisibility=hidden'])]
+     libs += [(f'lib{h}.so', [AT / f'src/hook/{h}.c'], ['-Wl,-z,global', f'-L{out}', '-lhook_impl']) for h in ('main_hook', 'file_redirect_hook', 'gsl_alloc_hook')]
+@@ -200,3 +239,6 @@ if a.adrenotools:
+                            capture_output=True, text=True, errors='replace')
+         print(r.stderr.strip() if r.returncode else f'linked {o}', file=sys.stderr if r.returncode else sys.stdout)
+         if r.returncode: sys.exit(1)
++        if a.release and o.exists():   # libc++'s bundled debug info: strip like the host library
++            strip_cmd = 'llvm-strip' if 'is_android' in globals() and is_android else str(bin_ / ('llvm-strip.exe' if os.name == 'nt' else 'llvm-strip'))
++            subprocess.run([strip_cmd, '--strip-unneeded', str(o)], check=True)
+diff --git a/nxnative/scripts/build_ipa_from_nsp.py b/nxnative/scripts/build_ipa_from_nsp.py
+index d6e696f..af1580d 100755
+--- a/nxnative/scripts/build_ipa_from_nsp.py
++++ b/nxnative/scripts/build_ipa_from_nsp.py
+@@ -323,7 +323,19 @@ def run(cmd, log, env=None, cwd=None, on_line=None):
+     cmd = [str(c) for c in cmd]
+     log.parent.mkdir(parents=True, exist_ok=True)
+     tail = collections.deque(maxlen=40)
+-    reds = collections.deque(maxlen=20)   # the log's red lines: the reason is in one of them, and the tail holds the lines behind it (a pool's children dying). Only the lines that start with the tag count: a traceback quotes the source line it failed on, and the compiler's diagnostics quote C lines that hold a red message
++    reds = collections.deque(maxlen=20)
++    
++    # On Android/Termux, glibc binaries (nx_extract, dotnet, dmsh_xlate, clang) must run inside proot-distro Ubuntu
++    import platform
++    is_android = 'android' in platform.platform().lower() or os.path.exists('/system/bin/linker64')
++    if is_android and cmd:
++        base = os.path.basename(str(cmd[0]))
++        if 'nx_extract' in base or 'dotnet' in base or 'dmsh_xlate' in base or 'clang' in base:
++            # Wrap with proot-distro login ubuntu -- bash -c '...'
++            # Need to escape the command properly for bash -c
++            cmd_str = ' '.join(shlex.quote(str(c)) for c in cmd)
++            cmd = ['proot-distro', 'login', 'ubuntu', '--', 'bash', '-c', cmd_str]
++    
+     # UTF-8 both ways, not the locale's code page: the children write UTF-8 (the porter gives them PYTHONUTF8 / PYTHONIOENCODING, dotnet writes it), and a GBK
+     # (Chinese Windows) decode turns it into U+FFFD, which GBK cannot write back: a good build died writing its own log (#674)
+     p = subprocess.Popen(cmd, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace', bufsize=1)
+@@ -376,12 +388,32 @@ def rmtree(p):
+ def build_nx_extract(repo, work, logs, env):
+     """Build nx_extract into <work>/tools/nx_extract/. It is built in a temporary folder and copied over: with an apostrophe in the output path (e.g. "Bowser's Fury") MSBuild's conditions break,
+     LibHac.dll and the executable are not copied, and the build still reports success"""
+-    exe = 'nx_extract.exe' if os.name == 'nt' else 'nx_extract'   # Windows (the Android port builds on a PC) gets an .exe apphost
++    from porter.paths import user_dir
++    import sys
++    exe = 'nx_extract.exe' if os.name == 'nt' else 'nx_extract'
+     nx = work / 'tools/nx_extract' / exe
++    
++    # Check if already cached in user dir
++    cached = user_dir() / 'tools/nx_extract' / exe
++    print(f"[DEBUG] build_nx_extract: work={work}, nx={nx}, cached={cached}", file=sys.stderr)
++    if cached.is_file():
++        # Copy cached version
++        import shutil
++        print(f"[DEBUG] Using cached nx_extract from {cached}", file=sys.stderr)
++        rmtree(nx.parent); shutil.copytree(cached.parent, nx.parent)
++        # Ensure execute permission on Linux/Android
++        if os.name != 'nt':
++            os.chmod(nx, 0o755)
++        print(f"[DEBUG] Copied cached nx_extract to {nx}, exists={nx.is_file()}", file=sys.stderr)
++        return nx
++    
++    print(f"[DEBUG] Building nx_extract from source (no cache)", file=sys.stderr)
+     with tempfile.TemporaryDirectory(prefix='nx_extract_') as t:
+         run(['dotnet', 'build', repo / 'dm/tools/nx_extract', '-c', 'Release', '-o', t, '-v', 'quiet', '-nologo'], logs / 'nx_extract_build.log', env=env)
+         if not (Path(t) / exe).exists(): raise BuildError(f'nx_extract built without an executable (see {logs / "nx_extract_build.log"})')
+         rmtree(nx.parent); shutil.copytree(t, nx.parent)
++        # Also cache it for future use
++        shutil.copytree(nx.parent, cached.parent)
+     return nx
+ 
+ 
+@@ -605,6 +637,8 @@ def survey(nsp_dir, app, fam, keys, repo, py, env):
+         args = merged_args(nx, keys, fam['base'], tmp, ups[-1][0])
+     else:
+         args = [nx, keys, fam['base'], upd or '-', tmp]
++    import sys
++    print(f"[DEBUG] Before run: nx={nx}, exists={nx.is_file()}", file=sys.stderr)
+     run(args + ['--manifest'] + (['--allow-damaged'] if ALLOW_DAMAGED else []) + (['--program', str(PROGRAM)] if PROGRAM else []), logs / 'extract.log')
+     swap_in(tmp, ex)
+     require_64bit(ex / 'ExeFS', f'{nacp.name(ex / "control.nacp") or "the game"} ({app:016X})')
+diff --git a/porter/datapack.py b/porter/datapack.py
+index 8fa2046..4d2f72d 100644
+--- a/porter/datapack.py
++++ b/porter/datapack.py
+@@ -28,7 +28,7 @@ ROMFS_LIST = 'romfs.lst'                     # the list of the RomFS (porter/rom
+ def link_or_copy(src, dst):
+     dst.parent.mkdir(parents=True, exist_ok=True)
+     try: os.link(src, dst)
+-    except OSError: shutil.copy2(src, dst)
++    except (OSError, AttributeError): shutil.copy2(src, dst)
+ 
+ 
+ def link_tree(src, dst):   # (files, bytes)
+diff --git a/porter/pipeline.py b/porter/pipeline.py
+index 8cd9779..ba9bf11 100644
+--- a/porter/pipeline.py
++++ b/porter/pipeline.py
+@@ -1288,7 +1288,22 @@ class Port:
+     def host(self):
+         PROG.stage('host', step=f'NDK {self.tools["ndk"].name}')
+         out = self.aw / ('host-debug' if self.o.debug else 'host')
+-        nsp.run([PY, DM / 'android/build.py', '--game', self.g.id, '--ndk', self.tools['ndk'], '--out', out, '--lib', '--jobs', str(self.o.jobs)] + ([] if self.o.debug else ['--release'])
++        # Ensure profile dir is in DM_GAMES_DIR for provisional profiles
++        self.use_profile_dir(self.work / 'profile', first=False)
++        # Run build.py inside proot-distro Ubuntu because NDK clang is x86_64
++        import platform, shlex
++        is_android = 'android' in platform.platform().lower() or os.path.exists('/system/bin/linker64')
++        if is_android:
++            # Pass DM_GAMES_DIR and DM_GAMES_FIRST to proot-distro by exporting them in the bash command
++            dm_games_dir = self.env.get('DM_GAMES_DIR', '')
++            dm_games_first = self.env.get('DM_GAMES_FIRST', '')
++            export_env = f'export DM_GAMES_DIR={shlex.quote(dm_games_dir)}; export DM_GAMES_FIRST={shlex.quote(dm_games_first)}; '
++            build_cmd = [PY, DM / 'android/build.py', '--game', self.g.id, '--ndk', self.tools['ndk'], '--out', out, '--lib', '--jobs', str(self.o.jobs)] + ([] if self.o.debug else ['--release']) + (['--adrenotools'] if self.o.vulkan_driver else [])
++            inner_cmd = export_env + ' '.join(shlex.quote(str(c)) for c in build_cmd)
++            cmd = ['proot-distro', 'login', 'ubuntu', '--', 'bash', '-c', inner_cmd]
++            nsp.run(cmd, self.logs / 'android_host.log', env=self.env)
++        else:
++            nsp.run([PY, DM / 'android/build.py', '--game', self.g.id, '--ndk', self.tools['ndk'], '--out', out, '--lib', '--jobs', str(self.o.jobs)] + ([] if self.o.debug else ['--release'])
+                 + (['--adrenotools'] if self.o.vulkan_driver else []), self.logs / 'android_host.log', env=self.env)
+         self.so = out / 'libdmhost.so'
+         if not self.so.is_file(): raise BuildError(f'build.py made no {self.so}')
+diff --git a/porter/toolchain.py b/porter/toolchain.py
+index 42879ce..23730bb 100644
+--- a/porter/toolchain.py
++++ b/porter/toolchain.py
+@@ -149,10 +149,21 @@ def checks(cfg=None, keys=None):
+     if not ndk: out.append(Check('Android NDK', False, 'not found', fix=f'Download missing tools, or install NDK {NDK_RELEASE} (developer.android.com/ndk/downloads) and set its folder'))
+     else: out.append(Check('Android NDK', rev == NDK_REVISION, f'{rev} at {ndk}' + ('' if rev == NDK_REVISION else f': the host is built with {NDK_RELEASE} ({NDK_REVISION}); others are untested'),
+                            required=rev.split('.')[0] == NDK_REVISION.split('.')[0], path=str(ndk), fix='' if rev == NDK_REVISION else f'install NDK {NDK_RELEASE}'))
++    # Check if translator is already cached - if so, .NET SDK not strictly required
++    translator_cached = False
++    try:
++        from porter.paths import user_dir
++        dll = user_dir() / 'tools/dmsh_xlate' / 'dmsh_xlate.dll'
++        if dll.is_file():
++            translator_cached = True
++    except Exception:
++        pass
++    
+     dn = find_dotnet(cfg)
+     sdks = dotnet_sdks(dn) if dn else []
+     good = [s for s in sdks if int(s.split('.')[0]) >= DOTNET_MAJOR]
+-    out.append(Check('.NET SDK', bool(good), (f'{", ".join(sdks) or "no SDK"} ({dn})' if dn else 'dotnet not found'), path=str(dn or ''), fix='' if good else f'Download missing tools, or install the .NET SDK {DOTNET_MAJOR} (dotnet.microsoft.com)'))
++    dotnet_required = not translator_cached
++    out.append(Check('.NET SDK', bool(good) or translator_cached, (f'{", ".join(sdks) or "no SDK"} ({dn})' if dn else 'dotnet not found (translator cached, OK)'), path=str(dn or ''), required=dotnet_required, fix='' if good or translator_cached else f'Download missing tools, or install the .NET SDK {DOTNET_MAJOR} (dotnet.microsoft.com)'))
+     adb = find_adb(cfg)
+     out.append(Check('adb', bool(adb), str(adb) if adb else 'not found: the tool cannot install on a device (the APK and data pack are still made)', required=False, path=str(adb or ''),
+                      fix='' if adb else 'Download missing tools, or install Android platform-tools'))

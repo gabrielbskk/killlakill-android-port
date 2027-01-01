@@ -1,0 +1,85 @@
+diff --git a/nxnative/dm/android/apk/mkapk.py b/nxnative/dm/android/apk/mkapk.py
+index 48d3ebc..99a14cc 100644
+--- a/nxnative/dm/android/apk/mkapk.py
++++ b/nxnative/dm/android/apk/mkapk.py
+@@ -14,13 +14,14 @@ _p.add_argument('--icon-bg', help='the adaptive icon\'s background layer (a PNG,
+ _p.add_argument('--asset', action='append', default=[], metavar='NAME=FILE', help='a file the app reads with AAssetManager as NAME (assets/NAME in the APK): the gamepad theme')
+ _p.add_argument('--dex', help='optional classes.dex for a custom NativeActivity')
+ _p.add_argument('--activity', default='android.app.NativeActivity', help='NativeActivity class name')
++_p.add_argument('--launcher', help='with --dex: this launcher Activity (a plain Activity in the same dex) gets the MAIN/LAUNCHER intent filter and starts the game Activity (--activity) itself')
+ _p.add_argument('--release', action='store_true', help='not debuggable')
+ _p.add_argument('--game-mode-performance', action='store_true', help='declare Performance Game Mode (requires the native NVN pacing policy)')
+ _p.add_argument('--wake-lock', action='store_true', help='ask for WAKE_LOCK: the Wi-Fi lock of local play over the LAN (porter passes it when the port has DM_LAN on)')
+ _p.add_argument('--version-code', type=int, default=1, help='versionCode: a later port of the game must have a higher one to install over it')
+ _p.add_argument('--version-name', default='1.0', help='versionName: the version the player sees (the game\'s display version)'); ARGS = _p.parse_args()
+ PKG, LIB, LABEL = ARGS.package, ARGS.lib, ARGS.label
+-if ARGS.activity != 'android.app.NativeActivity' and not ARGS.dex: _p.error('--activity requires --dex')
++if (ARGS.activity != 'android.app.NativeActivity' or ARGS.launcher) and not ARGS.dex: _p.error('--activity/--launcher requires --dex')
+ if bool(ARGS.icon_fg) != bool(ARGS.icon_bg) or (ARGS.icon_fg and not ARGS.icon): _p.error('--icon-fg and --icon-bg go together, with --icon')
+ MIN_SDK, TARGET_SDK = 29, 36
+ ANDROID_NS = 'http://schemas.android.com/apk/res/android'
+@@ -46,6 +47,10 @@ GAME_MODE_ID = 0x7f020000   # xml/game_mode_config; drawable IDs stay unchanged
+ GAME_MODE_CONFIG = ('game-mode-config', [(True, 'supportsPerformanceGameMode', True)], [])
+ 
+ # (tag, [(ns_android?, name, value)], children)
++LAUNCHER_FILTER = ('intent-filter', [], [('action', [(True, 'name', 'android.intent.action.MAIN')], []), ('category', [(True, 'name', 'android.intent.category.LAUNCHER')], [])])
++GAME_ACTIVITY = ('activity', [(True, 'name', ARGS.activity), (True, 'exported', not ARGS.launcher), (True, 'configChanges', ('hex', CONFIG_CHANGES))] + ([(True, 'screenOrientation', 6)] if ARGS.landscape else []), [
++    ('meta-data', [(True, 'name', 'android.app.lib_name'), (True, 'value', LIB)], [])] + ([] if ARGS.launcher else [LAUNCHER_FILTER]))
++LAUNCHER_ACTIVITY = ('activity', [(True, 'name', ARGS.launcher), (True, 'exported', True), (True, 'configChanges', ('hex', CONFIG_CHANGES))], [LAUNCHER_FILTER]) if ARGS.launcher else None
+ MANIFEST = ('manifest', [(False, 'package', PKG), (True, 'versionCode', ARGS.version_code), (True, 'versionName', ARGS.version_name)], [
+     ('uses-sdk', [(True, 'minSdkVersion', MIN_SDK), (True, 'targetSdkVersion', TARGET_SDK)], []),
+     ('uses-permission', [(True, 'name', 'android.permission.VIBRATE')], []),   # rumble and the touch gamepad's taps (a normal permission: granted at install)
+@@ -71,12 +76,7 @@ MANIFEST = ('manifest', [(False, 'package', PKG), (True, 'versionCode', ARGS.ver
+         # #294: opt in only with the matching native performance policy; this mode replaces OEM interventions.
+         ('meta-data', [(True, 'name', 'android.game_mode_config'), (True, 'resource', ('ref', GAME_MODE_ID))], []),
+         ('meta-data', [(True, 'name', 'com.android.app.gamemode.performance.enabled'), (True, 'value', True)], []),   # Android 12, before XML config
+-        ] if ARGS.game_mode_performance else []) + [
+-        ('activity', [(True, 'name', ARGS.activity), (True, 'exported', True), (True, 'configChanges', ('hex', CONFIG_CHANGES))] + ([(True, 'screenOrientation', 6)] if ARGS.landscape else []), [
+-            ('meta-data', [(True, 'name', 'android.app.lib_name'), (True, 'value', LIB)], []),
+-            ('intent-filter', [], [
+-                ('action', [(True, 'name', 'android.intent.action.MAIN')], []),
+-                ('category', [(True, 'name', 'android.intent.category.LAUNCHER')], [])])])])])
++        ] if ARGS.game_mode_performance else []) + ([LAUNCHER_ACTIVITY] if LAUNCHER_ACTIVITY else []) + [GAME_ACTIVITY])])
+ 
+ def axml(root):
+     # string pool: attribute names that carry resource IDs come first, in resource-map order
+diff --git a/nxnative/dm/android/gfx_vk_core.c b/nxnative/dm/android/gfx_vk_core.c
+index 710477d..031bb95 100644
+--- a/nxnative/dm/android/gfx_vk_core.c
++++ b/nxnative/dm/android/gfx_vk_core.c
+@@ -156,18 +156,20 @@ void vk_init(void) {
+     // against 22-27 ms here on Qualcomm's driver. A driver that does not load, or offers no Vulkan 1.3 GPU, leaves the system's
+     const char *drv = getenv("DM_VK_DRIVER"); void *lib = NULL;
+     if (drv && *drv) {
+-        Dl_info di; char dir[512] = "", dirs[520] = "";   // the APK's extracted libraries (mkapk.py: extractNativeLibs), where adrenotools finds its hooks and the driver
++        Dl_info di; char dir[512] = "", dirs[1024] = "";   // the APK's extracted libraries (mkapk.py: extractNativeLibs), where adrenotools finds its hooks and the driver
+         if (dladdr((void *)vk_init, &di) && di.dli_fname && strrchr(di.dli_fname, '/')) {
+             snprintf(dir, sizeof dir, "%.*s", (int)(strrchr(di.dli_fname, '/') - di.dli_fname), di.dli_fname); snprintf(dirs, sizeof dirs, "%s/", dir); }
++        const char *drvdir = getenv("DM_VK_DRIVER_DIR");   // a driver imported by the launcher (app files dir) instead of one packed in the APK
++        if (drvdir && *drvdir) { snprintf(dirs, sizeof dirs, "%s%s", drvdir, drvdir[strlen(drvdir) - 1] == '/' ? "" : "/"); }
+         void *at = dlopen("libadrenotools.so", RTLD_NOW | RTLD_LOCAL);
+         void *(*open_vk)(int, int, const char *, const char *, const char *, const char *, const char *, void **) =
+             at ? (void *(*)(int, int, const char *, const char *, const char *, const char *, const char *, void **))dlsym(at, "adrenotools_open_libvulkan") : NULL;
+         if (!open_vk || !*dir) VKLOG("[RED] DM_VK_DRIVER %s: no libadrenotools in the APK (%s); the system's driver instead", drv, at ? "no adrenotools_open_libvulkan" : dlerror());
+         else if (!(lib = open_vk(RTLD_NOW | RTLD_LOCAL, 1 /* ADRENOTOOLS_DRIVER_CUSTOM */, NULL, dir, dirs, drv, NULL, NULL)))
+-            VKLOG("[RED] DM_VK_DRIVER %s: adrenotools could not load it from %s; the system's driver instead", drv, dir);
++            VKLOG("[RED] DM_VK_DRIVER %s: adrenotools could not load it from %s; the system's driver instead", drv, dirs);
+         else if (!(p_vkGetInstanceProcAddr = (PFN_vkGetInstanceProcAddr)dlsym(lib, "vkGetInstanceProcAddr")) || !drv_has_gpu(p_vkGetInstanceProcAddr)) {
+             VKLOG("[RED] DM_VK_DRIVER %s: no Vulkan 1.3 GPU through it; the system's driver instead", drv); lib = NULL; }   // (left loaded: a driver does not always unload cleanly)
+-        else VKLOG("Vulkan driver %s through adrenotools, not the system's (%s)", drv, dir);
++        else VKLOG("Vulkan driver %s through adrenotools, not the system's (%s)", drv, dirs);
+     }
+     if (!lib) {
+         if (!(lib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL))) die("[vk] libvulkan.so: %s", dlerror());
+diff --git a/nxnative/dm/settings.tsv b/nxnative/dm/settings.tsv
+index e1b95f2..e4e3118 100644
+--- a/nxnative/dm/settings.tsv
++++ b/nxnative/dm/settings.tsv
+@@ -315,6 +315,7 @@ DM_VK_DEFER_CLEAR	bool	0	profile	live	gfx_vk_exec.c	opt-in (default 0): on 0-dra
+ DM_VK_DISPLAY_STORAGE	bool	0	profile	start	gfx_vk_tex.c	1 = a display texture may also be bound as a storage image without the NVN IMAGE flag (gfx_vk_tex.c)
+ DM_VK_DQ_SPIN	bool		debug	start	gfx_vk_dq.c	the two-stage replay's threads wait for each other in sched_yield loops, as before they spun briefly and then slept (A/B)
+ DM_VK_DRIVER	str		porter	start	gfx_vk_core.c	the Vulkan driver library in the APK (porter --vulkan-driver, e.g. Turnip)
++DM_VK_DRIVER_DIR	str		porter	start	gfx_vk_core.c	the folder holding a Vulkan driver imported by the launcher (empty: the APK's library folder)
+ DM_VK_DYN_UBO	bool		debug	start	gfx_vk_shader.c	no dynamic uniform-buffer offsets (descriptor reuse drops)
+ DM_VK_FDZ	bool	1	profile	live	gfx_vk_exec.c	no fragment-depth variants: draws that test a depth buffer a fragment shader wrote through `gl_FragDepth` (in the last two presents) normally get a variant of their fragment shader that writes `gl_FragDepth = gl_FragCoord.z`, the same depth tested after the shader, out of Adreno's early culling, whi
+ DM_VK_FEEDBACK_COPY	bool		profile	start	gfx_vk_exec.c	a draw that samples an attachment of its own pass (a feedback loop Vulkan leaves undefined) samples a copy made before it (1) or the attachment in place (0); unset: the feedback_copy quirk row decides (on for PowerVR)

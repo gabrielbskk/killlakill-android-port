@@ -1,0 +1,18 @@
+# Local game files and build outputs - never committed
+KillLaKillTheGameIf-data/
+*.apk
+*.zip
+*.log
+prod.keys
+*.nsp
+*.xci
+*.xcz
+*.nsz
+out/
+build/
+launcher-build/
+host/
+*.class
+*.dex
+*.so
+*.o

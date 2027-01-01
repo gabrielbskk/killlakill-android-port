@@ -1,0 +1,32 @@
+# Game profile generated from a dump survey by scripts/build_ipa_from_nsp.py with dm/games/profile_guess.py, not checked by hand
+# Kill la Kill The Game - IF, SDK 7.4.0, update 1.20 (v262144)
+
+# ---- Identity ----
+title_id	0100A3F00C536000
+program_id	0100A3F00C536000
+
+# ---- App ----
+name	Kill la Kill The Game - IF
+ipa	KillLaKillTheGameIf.ipa
+app_category	public.app-category.games
+
+# ---- Versions ----
+build	v1	1.20	main=e98ab54b8bf09c5a915fb76f4d50e1d0	subsdk0=baee264d3658fc6b6b581e5cbb662e3a	sdk=e30d2170165e907aba457c79fd83383d
+package	v1
+shader_versions	v1
+
+# ---- Files ----
+modules	main subsdk0 sdk
+romfs_marker	KlkResources/S101_LEV_STG/LEV_STG_001_GRA.lev
+zip_store	.cvt:.lev:.mp4:.mtex:.pac:.ptl:.snp:.wav:.metallib
+
+# ---- Memory ----
+mem_reserve	0x100000000
+mem_alias	0x10000000
+mem_stack	0x10000000
+app_pool	0xCD500000
+sys_resource	0x0
+
+# ---- Shader split ----
+shader_groups	/KlkResources/=klkresources /KlkStory/=klkstory /layout_tex/=layouttex /shader/=shader /layout/=layout /message/=message /font/=font /Movie/=movie /script/=script /Test_Hud/=testhud /test_model/=testmodel /DataBase/=database /sound/=sound /Material/=material /test_marge_tex/=testmargetex /script_provisional/=scriptprovisiona /texture_pac/=texturepac
+shader_note	Kill la Kill The Game - IF shaders (profile from dump survey)

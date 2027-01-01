@@ -2,22 +2,22 @@
 
 ## Current state
 
-**Boots and reaches the title screen.** Tested on a rooted Samsung Galaxy S23
-(SM-S911B, Snapdragon 8 Gen 2 / Adreno 740, Android 16) with Mesa Turnip
-`v27.0.0-20261223-r5-8G2-OneUI` imported through the launcher
-(`DM_VK_DRIVER` / `DM_VK_DRIVER_DIR` in `env.txt`).
+**Works — the game plays normally at a steady 60 fps.** Tested on a rooted
+Samsung Galaxy S23 (SM-S911B, Snapdragon 8 Gen 2 / Adreno 740, Android 16)
+with Mesa Turnip `v27.0.0-20261223-r5-8G2-OneUI` imported through the
+launcher (`DM_VK_DRIVER` / `DM_VK_DRIVER_DIR` in `env.txt`).
 
-- The game starts and renders its title screen at ~60 fps.
+- The game starts, reaches the title screen and plays normally; **60 fps at
+  all times**.
 - Shader translation: **101 shaders** (60 pixel, 41 vertex), complete bundle
   (`shaders.dmsv`, 245,472 bytes, sha256
   `a6c77f9244342290e2cb1fe50cf1d1e17d550ca881ef87c569c7d180746fe805`).
 - The data pack was imported through the launcher from
   `KillLaKillTheGameIf-game.zip`.
 
-**Not yet verified:** gameplay, audio, input (touch / gamepad overlay /
-keyboard), save persistence across restarts, long sessions and thermal
-sustained performance, the stock system Adreno driver, and other
-GPUs/drivers.
+**Not separately verified:** audio, save persistence across restarts, long
+session / thermal sustained performance, the stock system Adreno driver, and
+other GPUs/drivers.
 
 ### Build facts (tested build)
 

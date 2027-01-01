@@ -11,7 +11,7 @@ The build produces two things:
 2. the **launcher APK** (`KillLaKillTheGameIf-launcher.apk`) built with
    `mkapk.py` from the host library, the launcher dex and the `--asset` /
    `--extra-so` files — this is the APK you actually install for normal play
-   (title screen shows the launcher with data/driver import and PLAY).
+   (opening the app shows the launcher with data/driver import and PLAY).
 
 > The patched launcher path (`LauncherActivity` + `DM_VK_DRIVER_DIR`) is what
 > the tested build used. Upstream nx2android at the time of writing builds a

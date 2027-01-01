@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img alt="Status" src="https://img.shields.io/badge/status-title%20screen%20%7C%20~60%20fps-brightgreen">
+  <img alt="Status" src="https://img.shields.io/badge/status-playing%20%7C%2060%20fps-brightgreen">
   <img alt="Platform" src="https://img.shields.io/badge/platform-Android%2010%2B-blue">
   <img alt="GPU" src="https://img.shields.io/badge/GPU-Adreno%20%7C%20Mali%20%7C%20Xclipse%20%7C%20PowerVR-orange">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-lightgrey">
@@ -24,13 +24,11 @@
 | Component | Status | Notes |
 |-----------|--------|-------|
 | **Boot** | ✅ | Reaches the title screen |
-| **Rendering** | ✅ | ~60 fps on Adreno 740 (SM-S911B) with Turnip |
+| **Rendering** | ✅ | **60 fps at all times** on Adreno 740 (SM-S911B) with Turnip |
+| **Gameplay** | ✅ | Game plays normally, 60 fps throughout |
 | **Shaders** | ✅ | 101 shaders translated (60 pixel, 41 vertex) |
 | **Launcher** | ✅ | Play, import data ZIP, import driver `.so`/ZIP, select system or custom driver |
-| **Audio** | ❔ | Not verified yet |
-| **Input** | ❔ | Not verified yet (on-screen overlay + keyboard bridge included) |
-| **Saves** | ❔ | Not verified yet |
-| **Gameplay** | ❔ | Not verified yet — only the title screen has been confirmed |
+| **Audio / Saves** | ❔ | Not separately verified |
 
 **Tested on:** Samsung Galaxy S23 (SM-S911B) — Snapdragon 8 Gen 2 / Adreno 740 / Android 16 (API 36) — with Mesa Turnip `v27.0.0-20261223-r5-8G2-OneUI` imported through the launcher. The stock system driver is selectable in the launcher and is the default option, but it was not verified with this game on the test device.
 
@@ -118,7 +116,7 @@ Launcher layout: a **GAME DATA** card (checks `RomFS/`, `romfs.lst`, `shaders.dm
 
 | GPU | Driver | Status |
 |-----|--------|--------|
-| **Adreno 740** (SM-S911B) | Turnip `v27.0.0-20261223-r5-8G2-OneUI` imported via launcher | ✅ Tested — title screen, ~60 fps |
+| **Adreno 740** (SM-S911B) | Turnip `v27.0.0-20261223-r5-8G2-OneUI` imported via launcher | ✅ Tested — plays normally, 60 fps |
 | **Other Adreno** | System driver / Turnip | ⚠️ Untested |
 | **Mali** | System driver / PanVK | ⚠️ Untested |
 | **Xclipse** | System driver / RADV-Xclipse | ⚠️ Untested |

@@ -51,7 +51,7 @@ devices, long thermal sessions, and a full playthrough past the opening.
 | Game / update | Kill la Kill The Game - IF, update 1.20 (v262144), SDK 7.4.0 |
 | Engine | BNSH shader pipeline (UE4-like) |
 | Data pack | 7,118 files / 6,619,067,002 bytes (RomFS: 7,097 files / 6,591,602,039 bytes) |
-| Data-pack zip | 7,431 entries / 3,904,220,676 bytes |
+| Data-pack zip (fixed shaders.dmsv) | 7,431 entries / 3,904,138,503 bytes |
 | `shaders.dmsv` (fixed, tested) | 157,783 bytes, 72 shaders (63 from build + 9 captured on device) |
 | `shaders.dmsv` (full `porter port --jobs 1` from complete dump) | 245,472 bytes, 101 shaders (60 pixel, 41 vertex) |
 | Game APK (`porter port`) | 4,227,604 bytes (plain `NativeActivity` build) |

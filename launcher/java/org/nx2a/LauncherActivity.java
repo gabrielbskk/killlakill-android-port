@@ -13,6 +13,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
 import android.text.TextUtils;
@@ -43,6 +44,8 @@ import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -50,6 +53,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.zip.DataFormatException;
+import java.util.zip.Inflater;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -78,6 +83,194 @@ public class LauncherActivity extends Activity {
             "aoc", "sysdata", "RomFSmods", "standard.ttf", "nintendo_ext.ttf", "vk_pipelines.bin",
             "vk_pipeline_cache.bin"
     };
+
+    /** Title ID that this launcher and its data pack must share. */
+    private static final String GAME_TITLE_ID = "0100A3F00C536000";
+
+    /**
+     * Reads nx2a-data.json "title_id" straight from the archive's central directory (no extraction).
+     * Returns "" when the archive has no nx2a-data.json, or null when the archive cannot be inspected.
+     */
+    private static String peekTitleIdFromChannel(FileChannel ch) {
+        try {
+            long size = ch.size();
+            if (size < 22) return null;
+            int tailLen = (int) Math.min(size, 65536 + 22);
+            byte[] tail = new byte[tailLen];
+            readFully(ch, size - tailLen, ByteBuffer.wrap(tail));
+            int eocd = -1;
+            for (int i = tailLen - 22; i >= 0; i--) {
+                if (tail[i] == 0x50 && tail[i + 1] == 0x4b && tail[i + 2] == 0x05 && tail[i + 3] == 0x06
+                        && i + 22 + le16(tail, i + 20) == tailLen) { eocd = i; break; }
+            }
+            if (eocd < 0) return null;
+            long entries = le16(tail, eocd + 10);
+            long cdSize = le32(tail, eocd + 12);
+            long cdOff = le32(tail, eocd + 16);
+            if (entries == 0xFFFF || cdSize == 0xFFFFFFFFL || cdOff == 0xFFFFFFFFL) {
+                if (eocd < 20) return null;
+                int loc = eocd - 20;
+                if (!(tail[loc] == 0x50 && tail[loc + 1] == 0x4b && tail[loc + 2] == 0x06 && tail[loc + 3] == 0x07)) return null;
+                long zOff = le64(tail, loc + 8);
+                byte[] z = new byte[56];
+                readFully(ch, zOff, ByteBuffer.wrap(z));
+                if (!(z[0] == 0x50 && z[1] == 0x4b && z[2] == 0x06 && z[3] == 0x06)) return null;
+                entries = le64(z, 32);
+                cdSize = le64(z, 40);
+                cdOff = le64(z, 48);
+            }
+            if (cdOff <= 0 || cdSize <= 0 || cdSize > (64L << 20) || cdOff + cdSize > size) return null;
+            byte[] cd = new byte[(int) cdSize];
+            readFully(ch, cdOff, ByteBuffer.wrap(cd));
+            int p = 0;
+            for (long k = 0; k < entries && p + 46 <= cd.length; k++) {
+                if (!(cd[p] == 0x50 && cd[p + 1] == 0x4b && cd[p + 2] == 0x01 && cd[p + 3] == 0x02)) return null;
+                int method = le16(cd, p + 10);
+                long compSize = le32(cd, p + 20);
+                long uncompSize = le32(cd, p + 24);
+                int nameLen = le16(cd, p + 28);
+                int extraLen = le16(cd, p + 30);
+                int commentLen = le16(cd, p + 32);
+                long locOff = le32(cd, p + 42);
+                if (p + 46 + nameLen + extraLen + commentLen > cd.length) return null;
+                String name = new String(cd, p + 46, nameLen, StandardCharsets.UTF_8);
+                int ex = p + 46 + nameLen, exEnd = ex + extraLen;
+                while (ex + 4 <= exEnd) {
+                    int hid = le16(cd, ex), hsz = le16(cd, ex + 2);
+                    if (hid == 0x0001) {
+                        int q = ex + 4, qEnd = Math.min(ex + 4 + hsz, exEnd);
+                        if (uncompSize == 0xFFFFFFFFL && q + 8 <= qEnd) { uncompSize = le64(cd, q); q += 8; }
+                        if (compSize == 0xFFFFFFFFL && q + 8 <= qEnd) { compSize = le64(cd, q); q += 8; }
+                        if (locOff == 0xFFFFFFFFL && q + 8 <= qEnd) { locOff = le64(cd, q); }
+                    }
+                    ex += 4 + hsz;
+                }
+                if (name.equals("nx2a-data.json") || name.endsWith("/nx2a-data.json"))
+                    return readZipEntryText(ch, locOff, method, compSize, uncompSize);
+                p += 46 + nameLen + extraLen + commentLen;
+            }
+            return "";
+        } catch (Exception e) {
+            Log.w(TAG, "title peek failed", e);
+            return null;
+        }
+    }
+
+    private static String readZipEntryText(FileChannel ch, long locOff, int method, long compSize, long uncompSize) {
+        try {
+            if (uncompSize <= 0 || uncompSize > (1 << 20) || compSize <= 0 || compSize > (1 << 20)) return null;
+            byte[] h = new byte[30];
+            readFully(ch, locOff, ByteBuffer.wrap(h));
+            if (!(h[0] == 0x50 && h[1] == 0x4b && h[2] == 0x03 && h[3] == 0x04)) return null;
+            long dataOff = locOff + 30 + le16(h, 26) + le16(h, 28);
+            if (dataOff + compSize > ch.size()) return null;
+            byte[] comp = new byte[(int) compSize];
+            readFully(ch, dataOff, ByteBuffer.wrap(comp));
+            byte[] data;
+            if (method == 0) {
+                data = comp;
+            } else if (method == 8) {
+                data = new byte[(int) uncompSize];
+                Inflater inf = new Inflater(true);
+                try {
+                    inf.setInput(comp);
+                    int n = 0;
+                    while (n < data.length) {
+                        int r = inf.inflate(data, n, data.length - n);
+                        if (r == 0) break;
+                        n += r;
+                    }
+                    if (n != data.length) return null;
+                } catch (DataFormatException e) {
+                    return null;
+                } finally {
+                    inf.end();
+                }
+            } else {
+                return null;
+            }
+            JSONObject j = new JSONObject(new String(data, StandardCharsets.UTF_8));
+            return j.optString("title_id", "");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void readFully(FileChannel ch, long pos, ByteBuffer buf) throws IOException {
+        ch.position(pos);
+        while (buf.hasRemaining()) {
+            if (ch.read(buf) < 0) throw new IOException("Unexpected end of archive");
+        }
+    }
+
+    private static int le16(byte[] b, int o) {
+        return (b[o] & 0xFF) | ((b[o + 1] & 0xFF) << 8);
+    }
+
+    private static long le32(byte[] b, int o) {
+        return (le16(b, o) & 0xFFFFL) | ((long) le16(b, o + 2) << 16);
+    }
+
+    private static long le64(byte[] b, int o) {
+        return le32(b, o) | (le32(b, o + 4) << 32);
+    }
+
+    /** Returns the data pack's title_id ("" if absent, null if unreadable). */
+    private String peekZipTitleId(Uri uri) {
+        ParcelFileDescriptor pfd = null;
+        try {
+            pfd = getContentResolver().openFileDescriptor(uri, "r");
+            if (pfd != null) {
+                ParcelFileDescriptor.AutoCloseInputStream in = new ParcelFileDescriptor.AutoCloseInputStream(pfd);
+                pfd = null;
+                try {
+                    FileChannel ch = in.getChannel();
+                    if (ch != null && ch.size() > 22) {
+                        String t = peekTitleIdFromChannel(ch);
+                        if (t != null) return t;
+                    }
+                } finally {
+                    try { in.close(); } catch (IOException ignored) {}
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "title peek via descriptor failed", e);
+        } finally {
+            if (pfd != null) try { pfd.close(); } catch (Exception ignored) {}
+        }
+        // Fallback for streams that are not seekable: read-only pass over the entries.
+        InputStream raw = null;
+        try {
+            raw = getContentResolver().openInputStream(uri);
+            if (raw == null) return null;
+            ZipInputStream zis = new ZipInputStream(new BufferedInputStream(raw, 1 << 20), StandardCharsets.UTF_8);
+            byte[] buf = new byte[64 * 1024];
+            try {
+                ZipEntry e;
+                while ((e = zis.getNextEntry()) != null) {
+                    String n = e.getName();
+                    if (n != null && (n.equals("nx2a-data.json") || n.endsWith("/nx2a-data.json"))) {
+                        ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                        int got;
+                        while ((got = zis.read(buf)) > 0) {
+                            bos.write(buf, 0, got);
+                            if (bos.size() > (1 << 20)) return null;
+                        }
+                        return new JSONObject(bos.toString("UTF-8")).optString("title_id", "");
+                    }
+                    while (zis.read(buf) > 0) { }
+                }
+            } finally {
+                try { zis.close(); } catch (IOException ignored) {}
+            }
+            return "";
+        } catch (Exception e) {
+            Log.w(TAG, "title peek via stream failed", e);
+            return null;
+        } finally {
+            if (raw != null) try { raw.close(); } catch (IOException ignored) {}
+        }
+    }
 
     private File externalDir;
     private File driversDir;
@@ -315,6 +508,14 @@ public class LauncherActivity extends Activity {
                 File infoFile = new File(externalDir, "nx2a-data.json");
                 if (infoFile.isFile()) {
                     JSONObject j = new JSONObject(readText(infoFile));
+                    String tid = j.optString("title_id", "");
+                    if (!tid.isEmpty() && !tid.equalsIgnoreCase(GAME_TITLE_ID)) {
+                        dataStatus.setText("Game data in this folder belongs to another game (" + tid + ").\nExpected " + GAME_TITLE_ID + ". Import the .zip built for this game.");
+                        dataStatus.setTextColor(ACCENT);
+                        dataReady = false;
+                        updatePlayButton();
+                        return;
+                    }
                     String name = j.optString("name", "");
                     String version = j.optString("version", "");
                     long files = j.optLong("files", 0);
@@ -384,7 +585,13 @@ public class LauncherActivity extends Activity {
         final ImportOutcome out = new ImportOutcome();
         long started = SystemClock.uptimeMillis();
         String currentName = "";
+        CountingInputStream counter = null;
         try {
+            String archiveTitle = peekZipTitleId(uri);
+            if (archiveTitle != null && !archiveTitle.isEmpty() && !archiveTitle.equalsIgnoreCase(GAME_TITLE_ID)) {
+                throw new IOException("Wrong game data pack: this .zip contains " + archiveTitle
+                        + ", but this launcher is for " + GAME_TITLE_ID + ".\nImport the .zip built for this game.");
+            }
             final String destCanonical = destDir.getCanonicalPath();
             if (!destDir.isDirectory() && !destDir.mkdirs()) throw new IOException("Cannot create " + destDir);
             Meta meta = queryMeta(uri);
@@ -396,7 +603,7 @@ public class LauncherActivity extends Activity {
             }
             InputStream raw = getContentResolver().openInputStream(uri);
             if (raw == null) throw new IOException("Cannot open the selected file");
-            CountingInputStream counter = new CountingInputStream(new BufferedInputStream(raw, 1 << 20));
+            counter = new CountingInputStream(new BufferedInputStream(raw, 1 << 20));
             ZipInputStream zis = new ZipInputStream(counter, StandardCharsets.UTF_8);
             byte[] buf = new byte[256 * 1024];
             String prefix = null;
@@ -495,6 +702,9 @@ public class LauncherActivity extends Activity {
             if ("Cancelled".equals(msg) || cancelImport) {
                 out.cancelled = true;
             } else {
+                if (counter != null && !msg.startsWith("Wrong game data pack"))
+                    msg = msg + "\n\n(stopped after " + out.files + " files, " + human(counter.count)
+                            + " read" + (currentName.isEmpty() ? "" : ", at " + currentName) + ")";
                 out.error = msg;
                 Log.w(TAG, "zip import failed", e);
             }

@@ -82,6 +82,10 @@ must be regenerated together with the host/APK after editing any `.tsv`.
   (for example Mesa Turnip, `libvulkan_freedreno.so`); otherwise the host
   logs `[RED] DM_VK_DRIVER ... no Vulkan 1.3 GPU through it; the system's
   driver instead` and falls back to the system driver.
+- The launcher is tied to this game: `IMPORT DATA (.zip)` reads `title_id`
+  from `nx2a-data.json` inside the zip and aborts before writing anything if
+  it does not match `0100A3F00C536000` ("Wrong game data pack"). A data folder whose
+  `nx2a-data.json` has another `title_id` is reported as missing.
 - Long-press a driver in the launcher list to delete it.
 - The launcher shows the game data folder and drivers folder in its footer.
   Its data check requires `RomFS/`, `romfs.lst`, `shaders.dmsv`,

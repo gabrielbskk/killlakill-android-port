@@ -17,24 +17,35 @@
   <img alt="Repo" src="https://img.shields.io/badge/repo-public-brightgreen">
 </p>
 
+<p align="center">
+  <a href="https://github.com/gabrielbskk/killlakill-android-port/releases/latest/download/KillLaKillTheGameIf-launcher.apk"><img alt="Download Launcher APK" src="https://img.shields.io/badge/download-Launcher%20APK%20v1.1-blue?style=for-the-badge"></a>
+</p>
+
 ---
 
 ## 🎮 Status
 
 | Component | Status | Notes |
 |-----------|--------|-------|
-| **Boot** | ✅ | Reaches the title screen |
-| **Rendering** | ✅ | **60 fps at all times** on Adreno 740 (SM-S911B) with Turnip |
-| **Gameplay** | ✅ | Plays perfectly, no issues, 60 fps throughout |
+| **Boot** | ✅ | Reaches the title screen / opening |
+| **Rendering** | ✅ | 60 fps on Adreno 740 (SM-S911B) with Turnip |
+| **Gameplay** | ✅ | Runs on the test device; full playthrough not exhaustively tested |
 | **Audio** | ✅ | Works normally |
 | **Input** | ✅ | Works normally (touch / gamepad overlay / keyboard bridge) |
 | **Saves** | ✅ | Works normally |
-| **Shaders** | ✅ | 101 shaders translated (60 pixel, 41 vertex) |
+| **Shaders** | ✅ | 72 shaders in the fixed data pack (63 from build + 9 captured on device); missing ones are captured on demand |
 | **Launcher** | ✅ | Play, import data ZIP, import driver `.so`/ZIP, select system or custom driver |
 
-Everything in the game works: boot, rendering, gameplay, audio, input and
-saves — no problems observed. The only untested areas are other GPUs/drivers,
-other devices, and long thermal sessions.
+The initial data pack shipped a 63-shader `shaders.dmsv` and black-screened
+on device; the 9 missing shaders were captured, translated and merged (72
+total). A full `porter port --jobs 1` from the complete dump produces the
+101-shader bundle. Other untested areas: stock system Adreno driver, other
+GPUs/drivers, other devices, and long thermal sessions.
+
+**Launcher APK v1.1 (corrected):**
+<https://github.com/gabrielbskk/killlakill-android-port/releases/latest/download/KillLaKillTheGameIf-launcher.apk>
+— the shader fix lives in the data pack's `shaders.dmsv`, so re-import the
+corrected data zip if you installed before the fix.
 
 **Tested on:** Samsung Galaxy S23 (SM-S911B) — Snapdragon 8 Gen 2 / Adreno 740 / Android 16 (API 36) — with Mesa Turnip `v27.0.0-20261223-r5-8G2-OneUI` imported through the launcher. The stock system driver is selectable in the launcher and is the default option, but it was not verified with this game on the test device.
 
@@ -70,7 +81,7 @@ killlakill-android-port/
     └── STATUS.md                     # Detailed status, profile notes, debugging checklist
 ```
 
-> **Nothing from the game is hosted here.** No APK, no NSP/XCI, no `prod.keys`, no extracted RomFS/shaders, no data pack. Only the nx2android profile metadata (TSVs), launcher/patcher sources and docs.
+> **Nothing from the game is hosted here.** No NSP/XCI, no `prod.keys`, no extracted RomFS/shaders, no data pack. The repository tree carries only the nx2android profile metadata (TSVs), launcher/patcher sources and docs; the launcher APK is published as a GitHub Release asset (link above).
 
 ---
 
@@ -97,7 +108,7 @@ Follow [`docs/BUILD.md`](docs/BUILD.md) — builds the game APK + data pack, the
 Two ways:
 
 **A. From the launcher UI (no root, no adb)**
-1. Copy `KillLaKillTheGameIf-launcher.apk` to the phone and install it (allow install from unknown sources).
+1. Download the launcher APK — [KillLaKillTheGameIf-launcher.apk v1.1](https://github.com/gabrielbskk/killlakill-android-port/releases/latest/download/KillLaKillTheGameIf-launcher.apk) (or copy your own build) — to the phone and install it (allow install from unknown sources).
 2. Copy `KillLaKillTheGameIf-game.zip` (the data pack zip) to the phone (e.g. `Download/`).
 3. Open **Kill la Kill IF**, tap **IMPORT DATA (.zip)** and pick the zip.
 
@@ -141,8 +152,8 @@ Launcher layout: a **GAME DATA** card (checks `RomFS/`, `romfs.lst`, `shaders.dm
 
 ## ⚖️ Legal
 
-This repository contains **only metadata and source text** (TSV profiles, launcher Java sources, patches, docs) generated/used by nx2android tooling.  
-**No game assets, code, keys, or binaries are distributed here.** You must own a legal copy of Kill la Kill The Game - IF and dump it yourself.
+The repository tree contains **only metadata and source text** (TSV profiles, launcher Java sources, patches, docs) generated/used by nx2android tooling; the launcher APK is distributed separately under Releases.  
+**No game assets, game code, or keys are distributed here.** You must own a legal copy of Kill la Kill The Game - IF and dump it yourself.
 
 ---
 

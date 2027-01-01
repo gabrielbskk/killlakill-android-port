@@ -2,23 +2,46 @@
 
 ## Current state
 
-**Works perfectly — the game plays normally at a steady 60 fps, with no
-problems.** Tested on a rooted Samsung Galaxy S23 (SM-S911B, Snapdragon 8
-Gen 2 / Adreno 740, Android 16) with Mesa Turnip
+**Boots, renders and runs at 60 fps** on a rooted Samsung Galaxy S23
+(SM-S911B, Snapdragon 8 Gen 2 / Adreno 740, Android 16) with Mesa Turnip
 `v27.0.0-20261223-r5-8G2-OneUI` imported through the launcher
 (`DM_VK_DRIVER` / `DM_VK_DRIVER_DIR` in `env.txt`).
 
-- The game starts, reaches the title screen and plays normally; **60 fps at
-  all times**.
-- Audio, input and saves all work normally.
-- Shader translation: **101 shaders** (60 pixel, 41 vertex), complete bundle
-  (`shaders.dmsv`, 245,472 bytes, sha256
-  `a6c77f9244342290e2cb1fe50cf1d1e17d550ca881ef87c569c7d180746fe805`).
-- The data pack was imported through the launcher from
-  `KillLaKillTheGameIf-game.zip`.
+- The game starts, renders the title/opening at ~60 fps, audio works, saves
+  work.
+- **Black-screen bug (fixed):** the first data pack shipped a 63-shader
+  `shaders.dmsv` (`141,646` bytes). The host skipped draws whose program was
+  not in the bundle, which left the screen black. The 9 missing shaders were
+  captured on device (`captured_shaders/*.bin`), translated with
+  `shader_vk.py`, and merged into the bundle.
+- **Current `shaders.dmsv`:** **72 shaders** (63 from the original build +
+  9 captured on device), `157,783` bytes, sha256
+  `d2ed9cd59923f209deb5817d9e1806ad2a14744e3c7ac8a618724206daedb8a7`.
+  The later content may still reference shaders outside these 72; the host
+  writes any missing shader to `captured_shaders/` on demand. A full
+  `porter port --jobs 1` from the complete dump yields the 101-shader bundle
+  (60 pixel, 41 vertex, 245,472 bytes, sha256
+  `a6c77f9244342290e2cb1fe50cf1d1e17d550ca881ef87c569c7d180746fe805`), but
+  that dump was not available during this fix session.
+- The corrected data pack zip (with the 72-shader bundle) was verified and
+  kept locally; it contains game data and is not hosted here.
 
 **Not verified:** the stock system Adreno driver, other GPUs/drivers, other
-devices, and long thermal sessions.
+devices, long thermal sessions, and a full playthrough past the opening.
+
+### Launcher APK (corrected)
+
+- Version `1.1`, versionCode `8`, package
+  `org.nx2a.t0100a3f00c536000`, sha256
+  `429b27c633015bf601b946cf401742a2dd2679c3e3bed77919e68a0bc6a52fab`.
+- Published on GitHub Releases:
+  <https://github.com/gabrielbskk/killlakill-android-port/releases/latest/download/KillLaKillTheGameIf-launcher.apk>
+- Where the 72-shader fix lives: in the **data pack** `shaders.dmsv`
+  (`.../files/shaders.dmsv`), not in the APK. Re-import the corrected data
+  zip with **IMPORT DATA (.zip)** if you imported before the fix.
+- If the game logs `... is not in the bundle: saved to captured_shaders`,
+  translate the new captures and merge them into `shaders.dmsv` (see
+  `docs/BUILD.md`).
 
 ### Build facts (tested build)
 
@@ -29,9 +52,10 @@ devices, and long thermal sessions.
 | Engine | BNSH shader pipeline (UE4-like) |
 | Data pack | 7,118 files / 6,619,067,002 bytes (RomFS: 7,097 files / 6,591,602,039 bytes) |
 | Data-pack zip | 7,431 entries / 3,904,220,676 bytes |
-| `shaders.dmsv` | 245,472 bytes, 101 shaders (60 pixel, 41 vertex) |
+| `shaders.dmsv` (fixed, tested) | 157,783 bytes, 72 shaders (63 from build + 9 captured on device) |
+| `shaders.dmsv` (full `porter port --jobs 1` from complete dump) | 245,472 bytes, 101 shaders (60 pixel, 41 vertex) |
 | Game APK (`porter port`) | 4,227,604 bytes (plain `NativeActivity` build) |
-| Launcher APK (v7, versionCode 7) | 5,210,508 bytes; `classes.dex` 46,508 bytes; `libdmhost.so` 2,461,536 bytes + `libadrenotools.so` 759,344 bytes + 4 hook libs |
+| Launcher APK (v1.1, versionCode 8) | 5,210,604 bytes; `classes.dex` 51,856 bytes; `libadrenotools.so` + 4 hook libs bundled |
 | Host build | `--release`; `compiled 197 sources, 0 failed`; stripped 2,404 KB |
 
 ## Profile details

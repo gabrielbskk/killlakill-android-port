@@ -100,6 +100,18 @@ python3 -m porter port --experimental "/path/to/KillLaKillTheGameIf-dump" --out 
   translated all 101 (60 pixel, 41 vertex). The resulting `shaders.dmsv` is
   245,472 bytes.
 
+> **Note on the fixed data pack:** an earlier packaged data zip contained a
+> 63-shader `shaders.dmsv` (141,646 bytes) and black-screened because the
+> host skipped draws for programs missing from the bundle. The working
+> bundle has **72 shaders** (157,783 bytes, sha256
+> `d2ed9cd59923f209deb5817d9e1806ad2a14744e3c7ac8a618724206daedb8a7`):
+> the 63 original shaders plus 9 captured on device
+> (`captured_shaders/*.bin`), translated with `shader_vk.py` and merged into
+> the bundle. If the log reports `... is not in the bundle: saved to
+> captured_shaders`, translate and merge those captures the same way. A full
+> `porter port --jobs 1` from the complete dump still gives the 101-shader
+> bundle.
+
 Outputs:
 
 - `out/KillLaKillTheGameIf.apk` — plain game APK (NativeActivity)
